@@ -70,6 +70,74 @@ class CLORestClient:
         dxf_path = str(Path(dxf_path).as_posix())
         return self._post("/import-pattern", {"path": dxf_path, "scale": float(scale)})
 
+    def import_zpac(
+        self,
+        zpac_path,
+        add: bool = True,
+        size_and_pose_from_avatar: bool = True,
+        move_garment: bool = False,
+    ):
+        """Import a CLO garment package (.zpac) into the current scene.
+
+        A .zpac already carries its patterns, sewing lines, arrangement and
+        fabrics, so unlike import_pattern() it needs no arrange or seam calls
+        afterwards — one import restores the whole garment.
+
+        add=True puts the garment alongside whatever is already in the scene.
+        add=False maps to the SDK default, which *replaces* the current
+        garment; passing it mid-pipeline discards the t-shirt.
+
+        size_and_pose_from_avatar maps to the SDK's bSizeAndPoseFromAvatar.
+        A .zpac can carry its own avatar pose — the package's .pos member holds
+        Avatar/Pose/skeleton data — and with this true CLO adopts it, re-posing
+        the avatar already in the scene. Mid-pipeline that is destructive: a
+        garment imported earlier was arranged and sewn against the old pose, so
+        it ends up draping over a body that has since moved.
+
+        Requires a plugin reporting has_zpac_import in /capabilities
+        (added in plugin v1.4.0; the two option flags in v1.4.1).
+        """
+        zpac_path = str(Path(zpac_path).as_posix())
+        return self._post(
+            "/import-zpac",
+            {
+                "path": zpac_path,
+                "add": bool(add),
+                "size_and_pose_from_avatar": bool(size_and_pose_from_avatar),
+                "move_garment": bool(move_garment),
+            },
+        )
+
+    def export_pose(self, pose_path):
+        """Snapshot the avatar's current pose to a .pos file.
+
+        SEH-guarded on the plugin side: ExportPose shares the EXPORT_API family
+        with ExportAVT, which has raised hardware exceptions here before. A
+        failure returns success=False rather than taking CLO down.
+
+        Requires has_pose_capture in /capabilities (plugin v1.4.2).
+        """
+        pose_path = str(Path(pose_path).as_posix())
+        return self._post("/export-pose", {"path": pose_path})
+
+    def import_pose(self, pose_path, pose_and_translation: bool = True,
+                    bottom_to_ground: bool = False):
+        """Apply a .pos pose file to the avatar.
+
+        Used to undo the re-posing that a .zpac import performs. Accepts both
+        a snapshot from export_pose and a stock CLO preset from
+        Preset/Avatar/Tpose or Preset/Avatar/InitPose.
+        """
+        pose_path = str(Path(pose_path).as_posix())
+        return self._post(
+            "/import-pose",
+            {
+                "path": pose_path,
+                "pose_and_translation": bool(pose_and_translation),
+                "bottom_to_ground": bool(bottom_to_ground),
+            },
+        )
+
     def new_project(self):
         return self._post("/new-project", {})
 

@@ -1,0 +1,31 @@
+{
+  "plugin_name": "CLO REST Automation",
+  "plugin_version": "1.4.0",
+  "api_version": "v1",
+  "release_date": "2026-12-30",
+  "status": "unstable",
+  "platforms": {
+    "windows": "in_sync",
+    "mac": "pending"
+  },
+  "changes": {
+    "added": [
+      "Windows: new POST /import-zpac route and matching queue command, calling IMPORT_API->ImportZpac(path, options). A .zpac is CLO's native garment package - patterns, sewing lines, 3D arrangement and fabrics in one file - so it restores a whole garment in a single call. This is the only practical way to wear a garment nobody on the team authored: the payload inside (MV2 Loose Pants.pac) is a proprietary CLO binary with no offline path to DXF, so the DXF-panels-plus-edge-manifest-plus-seam-map route that the t-shirt uses is simply not available for it. Accepts optional {\"add\": bool}, defaulting to true.",
+      "Windows: has_zpac_import in /capabilities. Lets the Python side distinguish 'this DLL predates the feature' from 'the import failed', which otherwise both surface as a failed POST, and lets step_09b print the installed plugin version in its skip reason."
+    ],
+    "changed": [
+      "Windows: /export's bExportGarment is still driven by g_patternsLoaded, but import-zpac now resyncs that counter from PATTERN_API->GetPatternCount() rather than incrementing it. A .zpac brings in however many patterns its author drew, so there is no fixed amount to add, and leaving the counter stale at 0 would make a bottomwear-only scene export an avatar wearing nothing with no error raised anywhere."
+    ],
+    "fixed": [],
+    "known_issues": [
+      "ImportZpac MUST be called with an ImportExportOption argument. The SDK documents the loadOption parameter as importing 'not allowing user for selecting options in Import Dialog' - meaning the overload without it raises a modal dialog. On an unattended pipeline machine that blocks CLO's main thread indefinitely, which presents as the queue never draining rather than as anything mentioning a dialog.",
+      "Three ImportExportOption defaults are actively wrong for this call and are overridden in the handler. ImportObjectType defaults to 0 (Avatar), so an unmodified struct asks CLO to read trousers as a body. bAdd defaults to false, which means replace - mid-pipeline that deletes the t-shirt the preceding nine steps imported, arranged and sewed, and the run still reports success. bMoveGarment defaults to false, which is what we want (it would override the .pos arrangement baked into the package); it is set explicitly so a later edit has to be deliberate. Read CloApiData.h's ImportExportOption constructor before touching any of them.",
+      "Untested against a live CLO as of this version file being written - CLO was not running on the build machine. The route, the option flags and the Python step are all written from the SDK headers (CLO_SDK_v2026.1.336_Win). First live run should watch for: an import dialog appearing despite the options argument, the t-shirt vanishing (bAdd not honoured), trousers landing at chest height (.pos arrangement not applied), and the solver failing to converge now that it has two garments to resolve.",
+      "step_09b deliberately does NOT retry a failed zpac import, unlike step_04's DXF import. There a retry recovers a late-reporting import; here it is a hazard, because an import that did land but reported late would be repeated, dressing the avatar in two overlapping pairs of trousers.",
+      "Carried over from v1.3.2: /clear-avatars remains dead code. GetAvatarProperties crashes on an absent index, DeleteAvatar hangs on one, and there is still no safe way to ask CLO how many avatars a scene holds.",
+      "Carried over: POST /export hangs indefinitely against a completely empty CLO scene.",
+      "Carried over: Mac not ported. Windows-only focus."
+    ]
+  },
+  "notes": "Pairs with Python-side changes in clo_vto: native_vto/step_09b_import_bottomwear.py (new), client.import_zpac(), helpers.resolve_bottomwear(), and bottomwear fields on PipelineContext. The step runs between seam creation and simulation - steps 5-9 address the t-shirt by pattern index, and a .zpac shifts that index space, so it cannot be imported alongside step 4. Garment packages live in clo_vto/default_garments/<category>/ and are gitignored like the .dxf panels and .avt avatars already are; see that folder's README. Needs rebuild + manual install (Administrator) + CLO restart before use."
+}

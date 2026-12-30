@@ -7,7 +7,7 @@ try:
 except Exception:
     ezdxf = None
 
-from .helpers import score_slots
+from .helpers import garment_pattern_indices, score_slots
 from .seams import validate_edge_counts
 
 
@@ -246,7 +246,8 @@ def run(ctx):
     except Exception:
         pass
 
-    for idx in range(ctx.loaded_patterns):
+    # This garment's own pieces; the scene also holds the bottomwear's.
+    for idx in garment_pattern_indices(ctx):
         info = ctx.client.get_pattern_info(idx)
         name = info.get("info", {}).get("name", f"pattern_{idx}")
         line_count = info.get("info", {}).get("line_count")
@@ -325,7 +326,7 @@ def run(ctx):
             # index maps to which anatomical edge and update edge_manifest.json.
             # API: GET /patterns/{idx}/line-lengths → {"lines": [{"line_index":N, "length":cm}, ...]}
             print("  ── Edge length dump (update edge_manifest.json with these indices) ──")
-            for pidx in range(ctx.loaded_patterns):
+            for pidx in garment_pattern_indices(ctx):
                 piece = ctx.index_to_piece.get(pidx, f"pattern_{pidx}")
                 probe = ctx.client.get_pattern_line_lengths(pidx)
                 if probe.get("success"):

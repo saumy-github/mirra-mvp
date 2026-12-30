@@ -8,6 +8,7 @@ ship. Most of these tests are therefore about the ways it is allowed to give up.
 from __future__ import annotations
 
 import sys
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -159,12 +160,78 @@ def test_it_downscales_hair_to_keep_the_file_near_its_original_size(tmp_path, mo
     assert seen['size'] == step13.HAIR_TEXTURE_SIZE == 1024
 
 
-def test_the_step_is_registered_last_in_the_pipeline():
-    """It must run after simulation and after texturing, or it patches a stale file."""
+def _registered_steps():
+    """Return the pipeline's step table as an ordered list of module names.
+
+    Parsed from the source because the table is a local inside _run_steps, so
+    there is nothing importable to read it from.
+    """
     from clo_vto.native_vto import pipeline
     source = Path(pipeline.__file__).read_text(encoding='utf-8')
-    assert '(14, step_13_hair_opacity)' in source
-    assert source.index('step_12_texture_glb),') < source.index('step_13_hair_opacity),')
+    table = source.split('    steps = [', 1)[1].split('    ]', 1)[0]
+    return [m.group(1) for m in re.finditer(r'\(\s*\d+,\s*(\w+)\)', table)]
+
+
+def test_the_step_is_registered_after_simulation_and_texturing():
+    """It must run after simulation and after texturing, or it patches a stale file.
+
+    Asserted as an ordering between steps rather than as a literal step number.
+    The number is a display ordinal: inserting any step earlier in the pipeline
+    renumbers everything after it, which used to fail this test for a reason
+    that had nothing to do with the property it exists to protect.
+    """
+    steps = _registered_steps()
+    for name in ('step_10_simulate', 'step_12_texture_glb', 'step_13_hair_opacity'):
+        assert name in steps, f'{name} is no longer registered in the pipeline'
+    assert steps.index('step_10_simulate') < steps.index('step_13_hair_opacity')
+    assert steps.index('step_12_texture_glb') < steps.index('step_13_hair_opacity')
+
+
+def test_the_body_is_settled_before_the_t_shirt_is_imported():
+    """Everything that moves the avatar must happen before any panel exists.
+
+    This is the ordering the pipeline got wrong once and must not get wrong
+    again. Defining seams does not assemble a garment — the simulation does —
+    and importing the bottomwear .zpac is itself enough to make CLO settle the
+    cloth. So a .zpac imported after the t-shirt's seams pulled that t-shirt
+    together while the package held the avatar arms-down, and correcting the
+    pose afterwards lifted the arms out of sleeves that had already closed,
+    leaving them hanging above the arms.
+
+    The fix was ordering, not pose: load the package and fix the pose while the
+    avatar is still alone, then import the t-shirt, then solve once.
+    """
+    steps = _registered_steps()
+    for name in ('step_03b_capture_pose', 'step_03c_import_bottomwear',
+                 'step_03d_simulation_pose'):
+        assert name in steps, f'{name} is no longer registered in the pipeline'
+
+    # The snapshot must be of the avatar alone, before anything can move it.
+    assert steps.index('step_03_import_avatar') < steps.index('step_03b_capture_pose')
+    assert steps.index('step_03b_capture_pose') < steps.index('step_03c_import_bottomwear')
+
+    # The pose is corrected straight after the import that disturbs it.
+    assert steps.index('step_03c_import_bottomwear') < steps.index('step_03d_simulation_pose')
+
+    # And every one of them happens before the t-shirt exists.
+    assert steps.index('step_03d_simulation_pose') < steps.index('step_04_import_patterns')
+
+
+def test_nothing_moves_the_avatar_between_the_pose_and_the_solve():
+    """The t-shirt is arranged, sewn and solved against one unchanging pose.
+
+    Guards the other half of the same bug: it is not enough for the pose step
+    to run early, nothing that re-poses the body may run after it. Both known
+    movers are the bottomwear import and the pose step itself.
+    """
+    steps = _registered_steps()
+    movers = ('step_03c_import_bottomwear', 'step_03d_simulation_pose')
+    solve = steps.index('step_10_simulate')
+    for name in movers:
+        assert steps.index(name) < steps.index('step_04_import_patterns'), (
+            f'{name} moves the avatar and must run before the panels are imported'
+        )
+        assert steps.index(name) < solve
 
 
 # --- step 14: the texture budget ------------------------------------------------------

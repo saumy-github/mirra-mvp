@@ -4,7 +4,7 @@
 
 **Step 3** combines a personalized avatar with garment patterns to create a physics-simulated virtual try-on. The avatar is dressed, seams are created, and a realistic garment draping is simulated.
 
-**Input**: Avatar (.avt from Step 1) + Patterns (DXF + edge_manifest.json from Step 2)  
+**Input**: Avatar (.avt from Step 1) + Patterns (DXF + edge_manifest.json from Step 2) + Bottomwear (.zpac from `clo_vto/default_garments/`)  
 **Output**: Physics-simulated virtual try-on with diagnostics  
 **Execution**: ~5 minutes for a full VTO (depending on garment complexity)  
 **Entry Point**: `python clo_avatar_generation/run_clo_vto.py`
@@ -13,7 +13,7 @@
 
 ---
 
-## 11-Step Assembly Pipeline
+## Assembly Pipeline
 
 ### **Step 1: Health Check**
 - Verify CLO plugin is running and responding
@@ -90,6 +90,51 @@
 - **Seam Mapping**: See `seams.py` (10-seam T-shirt configuration)
 - **CLO Plugin Call**: `/create-seam` (called 10 times)
 - **CRITICAL**: Edge names from edge_manifest.json must exactly match seams.py expectations
+
+### **Step 9b: Import Bottomwear** *(added 2026-12-30)*
+- Import a CLO garment package (`.zpac`) so the avatar is dressed below the waist
+- **File**: `step_09b_import_bottomwear.py`
+- **Input**: `clo_vto/default_garments/bottomwear/*.zpac`
+- **CLO Plugin Call**: `/import-zpac` (plugin v1.4.0+, `IMPORT_API->ImportZpac`)
+
+**Why this needs no panels, no edge manifest and no seams.** A `.zpac` is CLO's
+native garment package: patterns, sewing lines, 3D arrangement and fabrics are
+all inside it, and CLO restores the lot on import. Everything steps 4–9 do for
+the t-shirt is already baked in. The payload (`*.pac`) is a proprietary CLO
+binary with no offline route to DXF, so the panels-plus-seams path is not
+merely unnecessary here — it is unavailable.
+
+**Why it sits between step 9 and step 10.** Steps 6–9 address the t-shirt by
+*pattern index*: step 6 reads edge counts per index, step 7 arranges by index,
+step 9 sews index pairs. A `.zpac` adds however many patterns its author drew,
+shifting that index space. Import it at step 4 and the t-shirt's seam wiring
+points at the wrong pieces; import it after step 10 and it misses the solve
+entirely. After seams and before simulation is the only correct slot, and one
+simulate pass then drapes both garments together.
+
+**Three SDK defaults that are wrong for this call** (see `CloApiData.h`'s
+`ImportExportOption` constructor):
+
+| Field | SDK default | What we pass | Why |
+|---|---|---|---|
+| `ImportObjectType` | `0` (Avatar) | `2` (Garment) | Default asks CLO to read trousers as a body |
+| `bAdd` | `false` (replace) | `true` | Default **deletes the t-shirt** that steps 4–9 just built, and the run still reports success |
+| `bMoveGarment` | `false` | `false` | Keeps the `.pos` arrangement in the package; `true` shunts trousers to chest height |
+
+Passing an option struct **at all** is what makes this headless: the SDK
+documents `loadOption` as importing "not allowing user for selecting options in
+Import Dialog". The single-argument overload raises a modal dialog, which on an
+unattended machine blocks CLO's main thread forever — and presents as the queue
+never draining, with nothing anywhere mentioning a dialog.
+
+**Non-blocking.** Every failure path returns `True`. Missing trousers should
+cost the run its trousers, not the t-shirt, the simulation and the GLB behind
+it. The outcome lands in `run_report.json` under `diagnostics.bottomwear_*`, so
+a bare-legged avatar is explained rather than mysterious.
+
+**Flags**: `--bottomwear-zpac <path>` to override, `--no-bottomwear` to skip.
+
+---
 
 ### **Step 10: Simulate**
 - Run 150-step physics simulation
@@ -183,6 +228,14 @@ Utility functions for common VTO operations.
 - **Files**: `front_panel.dxf`, `back_panel.dxf`, `sleeve_left.dxf`, `sleeve_right.dxf`
 - **Path**: `output/<cloth_id>-<size_id>-<run_number>/panels/dxf/` (from Step 2)
 - **Content**: 2D panel geometry with vertices and edges
+
+### **Bottomwear Garment Package**
+- **Format**: `.zpac` (CLO garment package — a container holding `*.pac`
+  patterns/seams/fabrics, `*.pos` arrangement, `*.btn`/`*.bth` trims, textures,
+  and a `clofiles.json` manifest)
+- **Path**: `clo_vto/default_garments/bottomwear/`
+- **Not committed**: multi-megabyte binaries, gitignored like `.dxf`, `.avt`
+  and `.zprj` already are. See `clo_vto/default_garments/README.md`.
 
 ### **Edge Manifest**
 - **File**: `edge_manifest.json` (from Step 2)

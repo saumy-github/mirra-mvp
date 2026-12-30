@@ -1,0 +1,35 @@
+{
+  "plugin_name": "CLO REST Automation",
+  "plugin_version": "1.4.2",
+  "api_version": "v1",
+  "release_date": "2026-12-30",
+  "status": "unstable",
+  "platforms": {
+    "windows": "in_sync",
+    "mac": "pending"
+  },
+  "changes": {
+    "added": [
+      "Windows: POST /export-pose and POST /import-pose, wrapping EXPORT_API->ExportPose and IMPORT_API->ImportPose(path, bPoseAndTranslation, bBottomToGround). Together they let the pipeline snapshot the avatar's pose before importing a .zpac and put it back afterwards.",
+      "Windows: ExportPose_SEHSafe, routing the export through the same RunSEHGuarded wrapper already used for ExportAVT. ExportPose is in the same EXPORT_API family that produced the ExportAVT hardware exceptions, so a fault writes a minidump and returns false instead of taking CLO down. Failure is reported, not fatal: the caller falls back to a stock CLO preset .pos from Preset/Avatar/Tpose or Preset/Avatar/InitPose.",
+      "Windows: has_pose_capture in /capabilities."
+    ],
+    "changed": [],
+    "fixed": [
+      "Second attempt at the .zpac pose clobber. v1.4.1 assumed bSizeAndPoseFromAvatar controlled it; measured false on 2026-12-30 - a full run with size_and_pose_from_avatar=false still came out arms-down, so CLO applies the package's skeleton regardless of that flag. The flag stays exposed because it is still the documented SDK option, but it is not the lever. Snapshot-and-restore is."
+    ],
+    "known_issues": [
+      "ImportZpac MUST be called with an ImportExportOption argument. The SDK documents the loadOption parameter as importing 'not allowing user for selecting options in Import Dialog' - meaning the overload without it raises a modal dialog. On an unattended pipeline machine that blocks CLO's main thread indefinitely, which presents as the queue never draining rather than as anything mentioning a dialog.",
+      "Three ImportExportOption defaults are actively wrong for this call and are overridden in the handler. ImportObjectType defaults to 0 (Avatar), so an unmodified struct asks CLO to read trousers as a body. bAdd defaults to false, which means replace - mid-pipeline that deletes the t-shirt the preceding nine steps imported, arranged and sewed, and the run still reports success. bMoveGarment defaults to false, which is what we want (it would override the .pos arrangement baked into the package); it is set explicitly so a later edit has to be deliberate. Read CloApiData.h's ImportExportOption constructor before touching any of them.",
+      "Untested against a live CLO as of this version file being written - CLO was not running on the build machine. The route, the option flags and the Python step are all written from the SDK headers (CLO_SDK_v2026.1.336_Win). First live run should watch for: an import dialog appearing despite the options argument, the t-shirt vanishing (bAdd not honoured), trousers landing at chest height (.pos arrangement not applied), and the solver failing to converge now that it has two garments to resolve.",
+      "step_09b deliberately does NOT retry a failed zpac import, unlike step_04's DXF import. There a retry recovers a late-reporting import; here it is a hazard, because an import that did land but reported late would be repeated, dressing the avatar in two overlapping pairs of trousers.",
+      "Carried over from v1.3.2: /clear-avatars remains dead code. GetAvatarProperties crashes on an absent index, DeleteAvatar hangs on one, and there is still no safe way to ask CLO how many avatars a scene holds.",
+      "Carried over: POST /export hangs indefinitely against a completely empty CLO scene.",
+      "Carried over: Mac not ported. Windows-only focus.",
+      "bSizeAndPoseFromAvatar does NOT prevent a .zpac from re-posing the avatar. Measured: a full pipeline run with it false still ended arms-down. Do not spend time on that flag again; use /export-pose before the import and /import-pose after it.",
+      "ExportPose is unproven on this install. It shares the EXPORT_API family with ExportAVT, which raised SEH exceptions in this plugin's history, which is why it is SEH-guarded and why the Python side treats a failed capture as a fallback case rather than an error. If it does fault, look for a .dmp beside the plugin DLL.",
+      "Restoring a pose after the trousers are already in the scene moves the body under a garment that was arranged against the other pose. Legs are near-identical between A-pose and arms-down so the trousers were expected to be unaffected, but that is reasoning, not a measurement - check the render."
+    ]
+  },
+  "notes": "Follows v1.4.1. Pairs with clo_vto steps step_03b_capture_pose and step_09c_restore_pose. Needs rebuild + manual install (Administrator) + CLO restart before use. NOTE: the plugins folder currently holds v1.3.2, v1.4.0 and v1.4.1 alongside each other; they all bind port 50505 and which one wins a restart is not deterministic. Delete the old ones."
+}

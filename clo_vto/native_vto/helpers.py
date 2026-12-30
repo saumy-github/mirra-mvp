@@ -52,6 +52,43 @@ def resolve_patterns_dir():
         return workspace_root / "product_ingestion" / "output" / "panels" / "dxf"
 
 
+# Garment packages the pipeline drapes on every avatar, by body region.
+DEFAULT_GARMENTS_DIR = workspace_root / "clo_vto" / "default_garments"
+
+# The bottomwear worn when the caller names none. Not auto-discovered by
+# globbing the folder: once a second pair of trousers lands there, a glob makes
+# which one every customer sees depend on filename sort order.
+DEFAULT_BOTTOMWEAR_NAME = "MV2_Loose_Pants_no_logo.zpac"
+
+
+def resolve_bottomwear(explicit_path=None):
+    """Return the .zpac to wear as bottomwear, or None to skip bottomwear.
+
+    explicit_path wins when given, so a caller can dress an avatar in any
+    garment package without touching this file. Returns None rather than
+    raising when nothing is found: a missing trousers asset should cost the
+    run its trousers, not the t-shirt and the simulation with them.
+    """
+    if explicit_path:
+        candidate = Path(explicit_path)
+        return candidate if candidate.exists() else None
+
+    candidate = DEFAULT_GARMENTS_DIR / "bottomwear" / DEFAULT_BOTTOMWEAR_NAME
+    return candidate if candidate.exists() else None
+
+
+def garment_pattern_indices(ctx):
+    """CLO pattern indices of the t-shirt pieces this run imported.
+
+    Not range(loaded_patterns). The scene can hold patterns this pipeline did
+    not import as DXF panels — the bottomwear .zpac contributes thirteen of its
+    own, and loads before the panels do, so the t-shirt no longer starts at
+    index 0. step_04 records the real mapping as it imports; this is it, in
+    scene order.
+    """
+    return sorted(ctx.piece_to_index.values())
+
+
 def print_result(result, label):
     """Print one command result line and return success bool."""
     ok = result.get("success", False)

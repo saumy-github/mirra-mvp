@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from .helpers import garment_pattern_indices
+
 try:
     import ezdxf
 except Exception:
@@ -230,14 +232,32 @@ def run(ctx):
     print("\n[5] Verifying pattern count ...")
     status = ctx.client.get_status()
     ctx.loaded_patterns = status.get("patterns_loaded", 0)
-    print(f"  Patterns in CLO scene: {ctx.loaded_patterns} (expected {len(ctx.pattern_files)})")
+    # The scene is no longer only this t-shirt. The bottomwear .zpac loads
+    # before the panels do and brings thirteen pieces of its own, so the count
+    # here describes the whole scene while every check below is about the four
+    # panels step 4 imported — which is what piece_to_index records.
+    indices = garment_pattern_indices(ctx)
+    print(
+        f"  Patterns in CLO scene: {ctx.loaded_patterns} "
+        f"(of which {len(indices)} are this garment's, expected {len(ctx.pattern_files)})"
+    )
 
-    if ctx.loaded_patterns != len(ctx.pattern_files):
-        print("  Pattern count mismatch - expected all 4 pieces. Aborting.")
+    if len(indices) != len(ctx.pattern_files):
+        print(
+            f"  Pattern count mismatch - step 4 mapped {len(indices)} of "
+            f"{len(ctx.pattern_files)} expected pieces. Aborting."
+        )
+        return False
+
+    if ctx.loaded_patterns < len(indices):
+        print(
+            f"  Scene holds {ctx.loaded_patterns} patterns but step 4 mapped "
+            f"{len(indices)} - pieces went missing after import. Aborting."
+        )
         return False
 
     actual_names = []
-    for idx in range(ctx.loaded_patterns):
+    for idx in indices:
         info = ctx.client.get_pattern_info(idx)
         name = info.get("info", {}).get("name", "")
         actual_names.append(name)

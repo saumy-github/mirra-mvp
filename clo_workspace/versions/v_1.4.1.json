@@ -1,0 +1,33 @@
+{
+  "plugin_name": "CLO REST Automation",
+  "plugin_version": "1.4.1",
+  "api_version": "v1",
+  "release_date": "2026-12-30",
+  "status": "unstable",
+  "platforms": {
+    "windows": "in_sync",
+    "mac": "pending"
+  },
+  "changes": {
+    "added": [
+      "Windows: /import-zpac accepts optional size_and_pose_from_avatar and move_garment, mapping to the SDK's bSizeAndPoseFromAvatar and bMoveGarment. Exposed as request fields rather than hardcoded so the behaviour can be tested from Python without rebuilding and reinstalling the DLL for every attempt."
+    ],
+    "changed": [
+      "Windows: the import-zpac trace line now records sizeAndPoseFromAvatar and moveGarment alongside add."
+    ],
+    "fixed": [
+      "The bottomwear .zpac silently re-posed the avatar. Measured 2026-12-30 with a controlled A/B on one avatar (base-1.avt) and one set of panels, differing only by --no-bottomwear: without the package the avatar held its A-pose and the t-shirt draped cleanly; with it the avatar dropped to arms-down and the t-shirt bunched at the shoulders and sleeve caps. Cause: the package's .pos member is a CLO POS container carrying Avatar/Pose/skeleton data (165 KB of it), and bSizeAndPoseFromAvatar=true makes CLO adopt that pose. Destructive mid-pipeline, because steps 4-9 arrange and sew the t-shirt against the pose the avatar had at the time. The Python side now passes false by default (PipelineContext.bottomwear_adopt_pose, --zpac-adopt-pose to restore the old behaviour). The plugin default stays true to match the SDK."
+    ],
+    "known_issues": [
+      "ImportZpac MUST be called with an ImportExportOption argument. The SDK documents the loadOption parameter as importing 'not allowing user for selecting options in Import Dialog' - meaning the overload without it raises a modal dialog. On an unattended pipeline machine that blocks CLO's main thread indefinitely, which presents as the queue never draining rather than as anything mentioning a dialog.",
+      "Three ImportExportOption defaults are actively wrong for this call and are overridden in the handler. ImportObjectType defaults to 0 (Avatar), so an unmodified struct asks CLO to read trousers as a body. bAdd defaults to false, which means replace - mid-pipeline that deletes the t-shirt the preceding nine steps imported, arranged and sewed, and the run still reports success. bMoveGarment defaults to false, which is what we want (it would override the .pos arrangement baked into the package); it is set explicitly so a later edit has to be deliberate. Read CloApiData.h's ImportExportOption constructor before touching any of them.",
+      "Untested against a live CLO as of this version file being written - CLO was not running on the build machine. The route, the option flags and the Python step are all written from the SDK headers (CLO_SDK_v2026.1.336_Win). First live run should watch for: an import dialog appearing despite the options argument, the t-shirt vanishing (bAdd not honoured), trousers landing at chest height (.pos arrangement not applied), and the solver failing to converge now that it has two garments to resolve.",
+      "step_09b deliberately does NOT retry a failed zpac import, unlike step_04's DXF import. There a retry recovers a late-reporting import; here it is a hazard, because an import that did land but reported late would be repeated, dressing the avatar in two overlapping pairs of trousers.",
+      "Carried over from v1.3.2: /clear-avatars remains dead code. GetAvatarProperties crashes on an absent index, DeleteAvatar hangs on one, and there is still no safe way to ask CLO how many avatars a scene holds.",
+      "Carried over: POST /export hangs indefinitely against a completely empty CLO scene.",
+      "Carried over: Mac not ported. Windows-only focus.",
+      "The plugin's own default for size_and_pose_from_avatar remains true, matching the SDK. The safe value is chosen by the caller, so anything POSTing /import-zpac directly, without that field, still gets the pose-clobbering behaviour. Deliberate: the route mirrors the SDK rather than silently disagreeing with it, and clo_vto always sends the field explicitly."
+    ]
+  },
+  "notes": "Follows v1.4.0, which added the route itself. Pairs with clo_vto's bottomwear_adopt_pose (default False) and the new step_10a_garment_color, which forces every pattern piece to one colour after the solve - the only way to colour the trousers, whose fabrics arrive from inside the .zpac and are invisible to step 8's by-name colouring. Needs rebuild + manual install (Administrator) + CLO restart before use."
+}

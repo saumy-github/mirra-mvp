@@ -12,6 +12,9 @@ from .logging_setup import RunLog
 from .step_01_health import run as step_01_health
 from .step_02_new_project import run as step_02_new_project
 from .step_03_import_avatar import run as step_03_import_avatar
+from .step_03b_capture_pose import run as step_03b_capture_pose
+from .step_03c_import_bottomwear import run as step_03c_import_bottomwear
+from .step_03d_simulation_pose import run as step_03d_simulation_pose
 from .step_04_import_patterns import run as step_04_import_patterns
 from .step_05_verify_patterns import run as step_05_verify_patterns
 from .step_06_read_edges_and_slots import run as step_06_read_edges_and_slots
@@ -19,6 +22,7 @@ from .step_07_arrange_patterns import run as step_07_arrange_patterns
 from .step_08_apply_fabric import run as step_08_apply_fabric
 from .step_09_create_seams import run as step_09_create_seams
 from .step_10_simulate import run as step_10_simulate
+from .step_10a_garment_color import run as step_10a_garment_color
 from .step_10b_save_project import run as step_10b_save_project
 from .step_11_export_note import run as step_11_export_glb
 from .step_12_texture_glb import run as step_12_texture_glb
@@ -31,6 +35,9 @@ _STEP_NAMES = {
     "step_01_health":             "Health Check",
     "step_02_new_project":        "New Project",
     "step_03_import_avatar":      "Import Avatar",
+    "step_03b_capture_pose":      "Capture Pose",
+    "step_03c_import_bottomwear": "Import Bottomwear",
+    "step_03d_simulation_pose":   "Simulation Pose",
     "step_04_import_patterns":    "Import Patterns",
     "step_05_verify_patterns":    "Verify Patterns",
     "step_06_read_edges_and_slots": "Read Edges & Slots",
@@ -38,6 +45,7 @@ _STEP_NAMES = {
     "step_08_apply_fabric":       "Apply Fabric",
     "step_09_create_seams":       "Create Seams",
     "step_10_simulate":           "Simulate",
+    "step_10a_garment_color":     "Garment Colour",
     "step_10b_save_project":      "Save Project",
     "step_11_export_note":         "Export GLB",
     "step_12_texture_glb":         "GLB Texture Inject",
@@ -99,6 +107,18 @@ def _build_report(ctx, overall_ok, step_results):
             "seam_results": ctx.seam_results,
             "arrangement_ok": ctx.arrangement_ok,
             "ready_for_sewing": ctx.ready_for_sewing,
+            "bottomwear_path": str(ctx.bottomwear_path) if ctx.bottomwear_path else None,
+            "bottomwear_loaded": ctx.bottomwear_loaded,
+            "bottomwear_pattern_count": ctx.bottomwear_pattern_count,
+            "bottomwear_skip_reason": ctx.bottomwear_skip_reason,
+            "bottomwear_adopt_pose": ctx.bottomwear_adopt_pose,
+            "captured_pose_path": str(ctx.captured_pose_path) if ctx.captured_pose_path else None,
+            "pose_restored": ctx.pose_restored,
+            "restored_pose_source": ctx.restored_pose_source,
+            "simulation_pose": ctx.simulation_pose,
+            "garment_color": list(ctx.garment_color) if ctx.garment_color else None,
+            "garment_color_applied": ctx.garment_color_applied,
+            "garment_color_pieces": ctx.garment_color_pieces,
         },
     }
 
@@ -136,27 +156,33 @@ def _resolve_texture_paths_from_ingestion(ingestion_output_dir: Path) -> dict:
     }
 
 
-def _step_extras(step_num: int, ctx) -> dict:
+def _step_extras(module_name: str, ctx) -> dict:
     """Return a {label: value} dict of key paths/state for the step header.
 
     Values are pre-formatted strings so step_header just prints them.  Each
     step shows only the fields relevant to its own work, with EXISTS checks
     so problems are visible before the step runs.
+
+    Keyed by module name, not by step number. It was by number until a step was
+    inserted mid-pipeline, which shifted every later number by one and silently
+    handed each step the previous step's header — the save-project banner
+    printing the texture paths, and so on. Numbers are display ordinals and
+    renumber whenever the pipeline changes; module names do not.
     """
     def _ep(path) -> str:
         p = Path(path)
         return f"{p}  ({'EXISTS' if p.exists() else 'MISSING'})"
 
-    if step_num == 1:
+    if module_name == "step_01_health":
         return {"CLO URL": "http://127.0.0.1:50505"}
 
-    if step_num == 2:
+    if module_name == "step_02_new_project":
         return {"output_dir": str(ctx.output_dir)}
 
-    if step_num == 3:
+    if module_name == "step_03_import_avatar":
         return {"avatar": _ep(ctx.avatar_path)}
 
-    if step_num == 4:
+    if module_name == "step_04_import_patterns":
         dxf_count = len(list(ctx.patterns_dir.glob("*.dxf"))) if ctx.patterns_dir.exists() else 0
         return {
             "patterns_dir": (
@@ -166,17 +192,17 @@ def _step_extras(step_num: int, ctx) -> dict:
             "mode": "default_panels" if ctx.use_default_panels else "generated_panels",
         }
 
-    if step_num == 5:
+    if module_name == "step_05_verify_patterns":
         return {"patterns_dir": _ep(ctx.patterns_dir)}
 
-    if step_num == 6:
+    if module_name == "step_06_read_edges_and_slots":
         manifest = ctx.patterns_dir.parent / "edge_manifest.json"
         return {
             "patterns_dir":  str(ctx.patterns_dir),
             "edge_manifest": _ep(manifest),
         }
 
-    if step_num == 8:
+    if module_name == "step_08_apply_fabric":
         colors   = ctx.colors_json_path    or (ctx.patterns_dir.parent.parent / "image_info" / "colors.json")
         textures = ctx.textures_dir        or (ctx.patterns_dir.parent / "textures")
         graphic  = ctx.graphic_diffuse_path or (ctx.patterns_dir.parent.parent / "image_info" / "graphic_diffuse.png")
@@ -192,13 +218,30 @@ def _step_extras(step_num: int, ctx) -> dict:
             "graphic_diffuse": _ep(graphic),
         }
 
-    if step_num == 9:
+    if module_name == "step_09_create_seams":
         return {"seams": f"{len(ctx.seams)} defined"}
 
-    if step_num in (11, 12):
+    if module_name == "step_10a_garment_color":
+        colour = ctx.garment_color
+        if colour is None:
+            return {"colour": "disabled — keeping per-piece colours"}
+        return {"colour": f"RGB{tuple(colour)}  (#{colour[0]:02X}{colour[1]:02X}{colour[2]:02X})"}
+
+    if module_name == "step_03c_import_bottomwear":
+        zpac = ctx.bottomwear_path
+        if ctx.skip_bottomwear:
+            return {"bottomwear": "disabled (skip_bottomwear=True)"}
+        if not zpac:
+            return {"bottomwear": "none resolved — avatar will be bare-legged"}
+        zpac = Path(zpac)
+        exists = zpac.exists()
+        size = f", {zpac.stat().st_size / (1024 * 1024):.1f} MB" if exists else ""
+        return {"bottomwear": f"{zpac}  ({'EXISTS' if exists else 'MISSING'}{size})"}
+
+    if module_name in ("step_10b_save_project", "step_11_export_note"):
         return {"output_dir": str(ctx.output_dir)}
 
-    if step_num == 13:
+    if module_name == "step_12_texture_glb":
         def _ep(path) -> str:
             p = Path(path)
             return f"{p}  ({'EXISTS' if p.exists() else 'MISSING'})"
@@ -235,6 +278,12 @@ def run_pipeline(
     allow_seam_fallback: bool = True,
     strict_seam_hash: bool = False,
     strict_dxf_units: bool = False,
+    bottomwear_path: str | None = None,
+    skip_bottomwear: bool = False,
+    bottomwear_adopt_pose: bool = False,
+    simulation_pose: str = "captured",
+    simulation_pose_file: str | None = None,
+    garment_color: tuple[int, int, int] | None = None,
     return_context: bool = False,
 ):
     """Run the isolated CLO-native VTO pipeline.
@@ -249,6 +298,17 @@ def run_pipeline(
         Root of the product ingestion run output (the directory that contains
         image_info/ and panels/). Required when use_default_panels=True to
         locate colors.json and the texture atlases.
+    bottomwear_path : str | None
+        A CLO garment package (.zpac) worn below the waist, imported after the
+        t-shirt's seams and before the solve. Defaults to the package in
+        clo_vto/default_garments/bottomwear/ so every run dresses the avatar
+        fully. A .zpac carries its own patterns, seams, arrangement and
+        fabrics, so it needs neither an edge manifest nor a seam map.
+    garment_color : (int, int, int) | None
+        Force every garment piece to this RGB after simulation, trims aside.
+        None keeps per-piece colours.
+    skip_bottomwear : bool
+        Run the t-shirt alone.
     user_id, cloth_id, size_id : str | None
         Run identity. Decides the output directory
         (<output>/<user>/<cloth>/<size>/<NNN>/) and therefore whether two
@@ -267,6 +327,12 @@ def run_pipeline(
         allow_seam_fallback=allow_seam_fallback,
         strict_seam_hash=strict_seam_hash,
         strict_dxf_units=strict_dxf_units,
+        bottomwear_path=bottomwear_path,
+        skip_bottomwear=skip_bottomwear,
+        bottomwear_adopt_pose=bottomwear_adopt_pose,
+        simulation_pose=simulation_pose,
+        simulation_pose_file=simulation_pose_file,
+        garment_color=garment_color,
     )
     # The run directory exists before step 1, so a failure still leaves a
     # run.log and a report behind.
@@ -300,11 +366,24 @@ def _run_steps(ctx, csv_path, report_path, use_default_panels, ingestion_output_
     print("  CLO Native-Avatar Virtual Try-On Pipeline")
     print("═" * 64)
     mode_label = "DEFAULT PANELS" if use_default_panels else "GENERATED PANELS"
+    if ctx.bottomwear_path and not ctx.skip_bottomwear:
+        mode_label += " + BOTTOMWEAR ZPAC"
     print(f"  Run           : {ctx.run_id}")
     print(f"  Run dir       : {ctx.output_dir}")
     print(f"  Mode          : {mode_label}")
     print(f"  Avatar        : {ctx.avatar_path}")
     print(f"  Patterns dir  : {ctx.patterns_dir}")
+    if ctx.garment_color:
+        _c = ctx.garment_color
+        print(f"  Garment colour: RGB{tuple(_c)}  (#{_c[0]:02X}{_c[1]:02X}{_c[2]:02X})")
+    else:
+        print(f"  Garment colour: per-piece (no override)")
+    if ctx.skip_bottomwear:
+        print(f"  Bottomwear    : disabled (skip_bottomwear=True)")
+    elif ctx.bottomwear_path:
+        print(f"  Bottomwear    : {ctx.bottomwear_path}  (exists={Path(ctx.bottomwear_path).exists()})")
+    else:
+        print(f"  Bottomwear    : none — avatar will be bare-legged")
     print(f"  colors.json   : {ctx.colors_json_path}  (exists={Path(ctx.colors_json_path).exists() if ctx.colors_json_path else False})")
     print(f"  Textures dir  : {ctx.textures_dir}  (exists={Path(ctx.textures_dir).exists() if ctx.textures_dir else False})")
     if csv_path:
@@ -318,18 +397,42 @@ def _run_steps(ctx, csv_path, report_path, use_default_panels, ingestion_output_
         (1,  step_01_health),
         (2,  step_02_new_project),
         (3,  step_03_import_avatar),
-        (4,  step_04_import_patterns),
-        (5,  step_05_verify_patterns),
-        (6,  step_06_read_edges_and_slots),
-        (7,  step_07_arrange_patterns),
-        (8,  step_08_apply_fabric),
-        (9,  step_09_create_seams),
-        (10, step_10_simulate),
-        (11, step_10b_save_project),
-        (12, step_11_export_glb),
-        (13, step_12_texture_glb),
-        (14, step_13_hair_opacity),
-        (15, step_14_glb_budget),
+        # Before any garment exists, so the snapshot is of the avatar alone.
+        (4,  step_03b_capture_pose),
+        # Bottomwear and the pose correction both happen here, before the
+        # t-shirt exists, and the body is not touched again before the solve.
+        #
+        # They used to run after seam creation, on the reasoning that a .zpac
+        # adds patterns and would shift the index space steps 5-9 address the
+        # t-shirt by. That reasoning was sound but incomplete: defining seams
+        # does not assemble a garment, the simulation does, and importing the
+        # .zpac is itself enough to make CLO settle the cloth. So the t-shirt
+        # was being pulled together while the package held the avatar
+        # arms-down, and lifting the arms afterwards left the sleeves closed up
+        # and hanging above them. Order, not pose, was the problem.
+        #
+        # The index shift is handled where it belongs instead: step 4 already
+        # records each panel's real index as it imports, and steps 5-6 now read
+        # that mapping rather than assuming the t-shirt starts at index 0.
+        (5,  step_03c_import_bottomwear),
+        (6,  step_03d_simulation_pose),
+        (7,  step_04_import_patterns),
+        (8,  step_05_verify_patterns),
+        (9,  step_06_read_edges_and_slots),
+        (10, step_07_arrange_patterns),
+        (11, step_08_apply_fabric),
+        (12, step_09_create_seams),
+        (13, step_10_simulate),
+        # Colour is a material property, so it costs nothing to apply after the
+        # solve — and here it can reach every piece in the scene at once,
+        # including the trousers, which arrive with their own fabrics from
+        # inside the .zpac and are invisible to step 8's by-name colouring.
+        (14, step_10a_garment_color),
+        (15, step_10b_save_project),
+        (16, step_11_export_glb),
+        (17, step_12_texture_glb),
+        (18, step_13_hair_opacity),
+        (19, step_14_glb_budget),
     ]
 
     step_results = []
@@ -338,7 +441,7 @@ def _run_steps(ctx, csv_path, report_path, use_default_panels, ingestion_output_
     for step_num, step_fn in steps:
         module_name = getattr(step_fn, "__module__", "").split(".")[-1]
         step_name = _STEP_NAMES.get(module_name, module_name)
-        t0 = step_header(step_num, step_name, extras=_step_extras(step_num, ctx))
+        t0 = step_header(step_num, step_name, extras=_step_extras(module_name, ctx))
 
         try:
             ok = bool(step_fn(ctx))

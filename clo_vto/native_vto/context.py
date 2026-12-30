@@ -12,7 +12,7 @@ if str(workspace_root) not in sys.path:
     sys.path.insert(0, str(workspace_root))
 
 from .client import CLORestClient
-from .helpers import resolve_patterns_dir
+from .helpers import resolve_bottomwear, resolve_patterns_dir
 from .avatar_resolution import describe as describe_avatar_resolution
 from .logging_setup import ensure_utf8_stdout
 from .avatar_resolution import resolve_avatar
@@ -110,6 +110,48 @@ class PipelineContext:
     # Set by step_10b once the project is saved.
     zprj_path: Optional[Path] = None
     project_avatars: list[str] = field(default_factory=list)
+    # Bottomwear — a CLO garment package (.zpac) imported by step_03c,
+    # before the t-shirt exists, so the avatar is dressed rather than
+    # bare-legged. None means no package was resolved, which skips the step
+    # instead of failing the run.
+    bottomwear_path: Optional[Path] = None
+    skip_bottomwear: bool = False
+    # Let the .zpac re-pose the avatar to the pose it was fitted in.
+    # Off, because it is destructive mid-pipeline: the t-shirt is arranged
+    # and sewn in steps 4-9 against the avatar's own pose, and a package
+    # imported afterwards that moves the body leaves that garment draping
+    # over a shape it was never fitted to. Measured: with this on, the
+    # avatar dropped from A-pose to arms-down and the t-shirt bunched at
+    # the shoulders and sleeve caps.
+    bottomwear_adopt_pose: bool = False
+    # Pose snapshot taken by step_03b and reapplied by step_03d, undoing the
+    # re-posing that importing a .zpac performs. None means the snapshot
+    # could not be made and step_03d falls back to a stock CLO preset.
+    captured_pose_path: Optional[Path] = None
+    pose_restored: bool = False
+    restored_pose_source: str = ""
+    # Which pose the garments are solved in, applied by step_03d.
+    # "captured" by default: the avatar's own pose, snapshotted by step 3b
+    # before the .zpac moved it. Restoring it before the t-shirt is even
+    # imported means the panels are arranged, sewn and solved against the
+    # pose the avatar keeps, and nothing moves the body afterwards.
+    # "tpose" forces a stock CLO T-pose; "none" keeps the package's pose.
+    simulation_pose: str = "captured"
+    simulation_pose_file: Optional[Path] = None
+    bottomwear_loaded: bool = False
+    bottomwear_pattern_count: int = 0
+    # Why the avatar ended up without trousers, when it did. Carried into
+    # run_report.json so a bare-legged render is explained there rather than
+    # only in a console nobody kept.
+    bottomwear_skip_reason: str = ""
+    # Garment colour override, applied by step_10a after the solve. (r, g, b),
+    # 0-255, or None to keep whatever colour each piece already carries.
+    # Reaches every pattern piece in the scene, which is how the trousers get
+    # coloured at all: they arrive from inside the .zpac with their own
+    # fabrics, long after step 8 has finished naming t-shirt panels.
+    garment_color: Optional[tuple[int, int, int]] = None
+    garment_color_applied: bool = False
+    garment_color_pieces: int = 0
 
 
 def _load_manifest(patterns_dir: Path) -> dict:
@@ -159,6 +201,12 @@ def create_context(
     user_id: Optional[str] = None,
     cloth_id: Optional[str] = None,
     size_id: Optional[str] = None,
+    bottomwear_path: Optional[Path | str] = None,
+    skip_bottomwear: bool = False,
+    bottomwear_adopt_pose: bool = False,
+    simulation_pose: str = "captured",
+    simulation_pose_file: Optional[Path | str] = None,
+    garment_color: Optional[tuple[int, int, int]] = None,
 ):
     """Build a pipeline context with default paths and seam map.
 
@@ -183,6 +231,19 @@ def create_context(
     ingestion_output_dir : Path | str | None
         Root directory of the product ingestion run output (contains
         image_info/ and panels/). Only used when use_default_panels=True.
+    bottomwear_path : Path | str | None
+        A CLO garment package (.zpac) to wear below the waist. Defaults to the
+        package in clo_vto/default_garments/bottomwear/. Unlike the t-shirt's
+        DXF panels this needs no edge manifest and no seam map — a .zpac
+        already contains its patterns, sewing lines, arrangement and fabrics.
+    skip_bottomwear : bool
+        Run the t-shirt alone. Useful when bisecting a simulation problem,
+        since the trousers double the geometry the solver has to resolve.
+    garment_color : (int, int, int) | None
+        Force every garment piece to this RGB after simulation. None keeps the
+        per-piece colours, which means the t-shirt shows whatever product
+        ingestion extracted and the trousers show the fabrics baked into their
+        .zpac.
     """
     user_id = user_id or FALLBACK_USER_ID
     cloth_id = cloth_id or FALLBACK_CLOTH_ID
@@ -222,6 +283,23 @@ def create_context(
 
     if ingestion_output_dir:
         ingestion_output_dir = Path(ingestion_output_dir).resolve()
+
+    # Resolved here rather than inside step_03c so the chosen package is printed
+    # in the pipeline header, beside the avatar and the panels. A run that is
+    # about to produce a bare-legged avatar should say so before it spends five
+    # minutes simulating, not after.
+    resolved_bottomwear = None
+    if not skip_bottomwear:
+        found = resolve_bottomwear(bottomwear_path)
+        if found is not None:
+            resolved_bottomwear = Path(found).resolve()
+        elif bottomwear_path:
+            print(f"  ! Bottomwear package not found at {bottomwear_path} — skipping bottomwear.")
+        else:
+            print(
+                "  ! No default bottomwear .zpac in clo_vto/default_garments/bottomwear/ "
+                "— skipping bottomwear."
+            )
 
     # Determine seams and whether they come from the manifest
     using_default_seams = True
@@ -284,5 +362,11 @@ def create_context(
         avatar_resolution=avatar_choice.as_dict(),
         run_number=run_number,
         run_id=run_id,
+        bottomwear_path=resolved_bottomwear,
+        skip_bottomwear=skip_bottomwear,
+        bottomwear_adopt_pose=bottomwear_adopt_pose,
+        simulation_pose=simulation_pose,
+        simulation_pose_file=Path(simulation_pose_file) if simulation_pose_file else None,
+        garment_color=garment_color,
     )
     return ctx

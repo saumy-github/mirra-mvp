@@ -625,6 +625,25 @@ static bool ExportAVT_SEHSafe(const std::string& path)
     );
 }
 
+// ── ExportPose: same EXPORT_API family as ExportAVT, so guarded the same way ─
+// Used to snapshot the avatar's pose before a .zpac import overwrites it. If
+// this raises, the caller falls back to a stock CLO preset .pos, which is why
+// failure here is reported rather than fatal.
+static bool CallExportPoseOnce(void* context)
+{
+    const std::string* pathIn = static_cast<const std::string*>(context);
+    return !EXPORT_API->ExportPose(*pathIn).empty();
+}
+
+static bool ExportPose_SEHSafe(const std::string& path)
+{
+    return RunSEHGuarded(
+        CallExportPoseOnce,
+        const_cast<void*>(static_cast<const void*>(&path)),
+        "ExportPose"
+    );
+}
+
 // ── Startup capability probes ───────────────────────────────────────────────
 // Runs once per plugin session (guarded by g_capabilityProbesRun), from the
 // first DoFunction() invocation — the earliest point in this SDK's plugin
@@ -712,6 +731,11 @@ void StartRESTServer()
                 {"has_set_fabric_color", true},
                 {"has_set_fabric_texture", true},
                 {"has_set_fabric_graphic", true},
+                // Lets the Python side tell "this plugin is too old for .zpac"
+                // apart from "the import failed", which otherwise both surface
+                // as a failed POST.
+                {"has_zpac_import", true},
+                {"has_pose_capture", true},
                 {"notes", "has_avatar_state_readback and has_avatar_avt_export are set from a startup probe (Phase 3), not hardcoded. Line count may be absent in GetPatternInformation; use line-length probe endpoint"}
             };
             res.set_content(response.dump(), "application/json");
@@ -944,6 +968,133 @@ void StartRESTServer()
                 {"message", "Pattern import queued. Call /execute to process."},
                 {"path", filePath},
                 {"scale", scale},
+                {"queue_size", g_commandQueue.size()}
+            };
+            res.set_content(response.dump(), "application/json");
+        }
+        catch (const std::exception& e) {
+            json response = {{"success", false}, {"error", e.what()}};
+            res.set_content(response.dump(), "application/json");
+        }
+    });
+
+    // Import a CLO garment package (.zpac) - QUEUED
+    //
+    // Unlike /import-pattern, which takes one flat DXF panel that still has to
+    // be arranged and sewn by the caller, a .zpac already contains its patterns,
+    // sewing lines, arrangement and fabrics. One call restores all of it, so the
+    // pipeline's arrange/seam steps are neither needed nor wanted for it.
+    svr.Post("/import-zpac", [](const Request& req, Response& res) {
+        try {
+            auto j = json::parse(req.body);
+            std::string filePath = j["path"];
+            // Default true: the pipeline imports the .zpac on top of a garment
+            // that is already in the scene. See the handler for why false is
+            // destructive.
+            bool add = j.value("add", true);
+
+            // A .zpac can carry the avatar pose it was fitted in: the package's
+            // .pos member is a CLO POS container holding Avatar/Pose/skeleton
+            // data, and importing one can re-pose the avatar already in the
+            // scene. That is ruinous mid-pipeline, because the garment imported
+            // earlier was arranged and sewn against the old pose. Exposed as a
+            // request field so the behaviour can be tested from Python without
+            // rebuilding and reinstalling the DLL for each attempt.
+            bool sizeAndPoseFromAvatar = j.value("size_and_pose_from_avatar", true);
+            bool moveGarment           = j.value("move_garment", false);
+
+            APICommand cmd;
+            cmd.type = "import-zpac";
+            cmd.param1 = filePath;
+            cmd.boolParam1 = add;
+            cmd.boolParam2 = sizeAndPoseFromAvatar;
+            cmd.param3     = moveGarment ? 1 : 0;
+
+            {
+                std::lock_guard<std::mutex> lock(g_queueMutex);
+                g_commandQueue.push(cmd);
+            }
+
+            json response = {
+                {"success", true},
+                {"message", "Zpac import queued. Call /execute to process."},
+                {"path", filePath},
+                {"add", add},
+                {"size_and_pose_from_avatar", sizeAndPoseFromAvatar},
+                {"move_garment", moveGarment},
+                {"queue_size", g_commandQueue.size()}
+            };
+            res.set_content(response.dump(), "application/json");
+        }
+        catch (const std::exception& e) {
+            json response = {{"success", false}, {"error", e.what()}};
+            res.set_content(response.dump(), "application/json");
+        }
+    });
+
+    // Snapshot the avatar's current pose to a .pos file - QUEUED
+    //
+    // Exists because importing a .zpac re-poses the avatar: the package carries
+    // Avatar/Pose/skeleton data in its .pos member and CLO applies it, which
+    // leaves a garment sewn earlier draping over a body that has since moved.
+    // Measured, not theorised - see v_1.4.2.json. Capturing the pose first and
+    // restoring it afterwards is the only lever found that survives the import.
+    svr.Post("/export-pose", [](const Request& req, Response& res) {
+        try {
+            auto j = json::parse(req.body);
+            std::string filePath = j["path"];
+
+            APICommand cmd;
+            cmd.type = "export-pose";
+            cmd.param1 = filePath;
+
+            {
+                std::lock_guard<std::mutex> lock(g_queueMutex);
+                g_commandQueue.push(cmd);
+            }
+
+            json response = {
+                {"success", true},
+                {"message", "Pose export queued. Call /execute to process."},
+                {"path", filePath},
+                {"queue_size", g_commandQueue.size()}
+            };
+            res.set_content(response.dump(), "application/json");
+        }
+        catch (const std::exception& e) {
+            json response = {{"success", false}, {"error", e.what()}};
+            res.set_content(response.dump(), "application/json");
+        }
+    });
+
+    // Apply a .pos pose file to the avatar - QUEUED
+    svr.Post("/import-pose", [](const Request& req, Response& res) {
+        try {
+            auto j = json::parse(req.body);
+            std::string filePath = j["path"];
+            // Defaults chosen for restoring a snapshot taken from this same
+            // scene: carry the translation too, and do not re-drop the avatar
+            // to the ground, since it never left it.
+            bool poseAndTranslation = j.value("pose_and_translation", true);
+            bool bottomToGround     = j.value("bottom_to_ground", false);
+
+            APICommand cmd;
+            cmd.type = "import-pose";
+            cmd.param1 = filePath;
+            cmd.boolParam1 = poseAndTranslation;
+            cmd.boolParam2 = bottomToGround;
+
+            {
+                std::lock_guard<std::mutex> lock(g_queueMutex);
+                g_commandQueue.push(cmd);
+            }
+
+            json response = {
+                {"success", true},
+                {"message", "Pose import queued. Call /execute to process."},
+                {"path", filePath},
+                {"pose_and_translation", poseAndTranslation},
+                {"bottom_to_ground", bottomToGround},
                 {"queue_size", g_commandQueue.size()}
             };
             res.set_content(response.dump(), "application/json");
@@ -1771,6 +1922,100 @@ void ProcessCommandQueue()
                     : "Failed to import pattern: " + cmd.param1;
                 if (asyncResult.success)
                     g_patternsLoaded++;
+            }
+            // ── Import garment package (.zpac) ────────────────────────────
+            else if (cmd.type == "import-zpac") {
+                // Every field set below overrides an SDK default that is wrong
+                // for this call. Read CloApiData.h's ImportExportOption ctor
+                // before changing any of them.
+                Marvelous::ImportExportOption options;
+
+                // 0 = Avatar (the SDK default), 1 = Trim, 2 = Garment.
+                // Leaving this at 0 asks CLO to read a pair of trousers as a body.
+                options.ImportObjectType = 2;
+
+                // SDK default is false, which means "replace": CLO drops the
+                // garment already in the scene. For this pipeline that is the
+                // t-shirt the previous nine steps just imported, arranged and
+                // sewed, so false silently undoes all of it and the run still
+                // reports success. Always add.
+                options.bAdd = cmd.boolParam1;
+
+                // Keep the .pos arrangement baked into the package. bMoveGarment
+                // would shunt the garment to CLO's own start position instead,
+                // dropping trousers somewhere around the chest.
+                options.bMoveGarment = (cmd.param3 != 0);
+
+                // The package carries an avatar pose of its own (its .pos member
+                // holds Avatar/Pose/skeleton data), and with this true CLO takes
+                // size and pose from it, re-posing the avatar already in the
+                // scene. Mid-pipeline that is destructive: the garment imported
+                // earlier was arranged and sewn against the previous pose, so it
+                // ends up draping over a body that has since moved. Caller's
+                // choice, defaulting to the SDK's true.
+                options.bSizeAndPoseFromAvatar = cmd.boolParam2;
+
+                // Scale is a no-op for .zpac (the package carries CLO's own
+                // units) but the struct is shared with OBJ/GLTF, where 1.0 is
+                // the identity. Being explicit keeps a future edit honest.
+                options.scale = 1.0f;
+
+                TraceLog("BEGIN import-zpac path=" + cmd.param1
+                    + " add=" + std::string(cmd.boolParam1 ? "true" : "false")
+                    + " sizeAndPoseFromAvatar=" + std::string(cmd.boolParam2 ? "true" : "false")
+                    + " moveGarment=" + std::string(cmd.param3 ? "true" : "false")
+                    + " objectType=2 patternsBefore=" + std::to_string(g_patternsLoaded.load()));
+
+                // Passing an options struct at all is what makes this headless:
+                // the SDK docs state that with loadOption given, CLO imports
+                // "not allowing user for selecting options in Import Dialog".
+                // The one-argument overload raises a modal dialog, which on an
+                // unattended machine blocks CLO's main thread until killed.
+                asyncResult.success = IMPORT_API->ImportZpac(cmd.param1, options);
+
+                // Re-read the real count rather than guessing. A .zpac brings in
+                // however many patterns its author drew, and /export decides
+                // bExportGarment from this counter — leave it stale at 0 and a
+                // trousers-only run exports an avatar wearing nothing, with no
+                // error anywhere.
+                int cntAfter = -1;
+                try { cntAfter = PATTERN_API->GetPatternCount(); } catch (...) {}
+                if (cntAfter >= 0)
+                    g_patternsLoaded = cntAfter;
+
+                TraceLog("END   import-zpac success=" + std::string(asyncResult.success ? "true" : "false")
+                    + " patternsAfter=" + std::to_string(g_patternsLoaded.load()));
+
+                asyncResult.message = asyncResult.success
+                    ? "Imported zpac: " + cmd.param1
+                      + " (patterns now " + std::to_string(g_patternsLoaded.load()) + ")"
+                    : "Failed to import zpac: " + cmd.param1;
+            }
+            // ── Pose snapshot / restore ──────────────────────────────────
+            else if (cmd.type == "export-pose") {
+                TraceLog("BEGIN export-pose path=" + cmd.param1);
+                asyncResult.success = ExportPose_SEHSafe(cmd.param1);
+                TraceLog("END   export-pose success=" + std::string(asyncResult.success ? "true" : "false"));
+                asyncResult.message = asyncResult.success
+                    ? "Pose exported: " + cmd.param1
+                    : "ExportPose failed or raised a hardware exception (SEH) — caller should fall back to a preset .pos";
+            }
+            else if (cmd.type == "import-pose") {
+                TraceLog("BEGIN import-pose path=" + cmd.param1
+                    + " poseAndTranslation=" + std::string(cmd.boolParam1 ? "true" : "false")
+                    + " bottomToGround=" + std::string(cmd.boolParam2 ? "true" : "false"));
+                std::string guardErr;
+                if (!CLOGuard::fileExists(cmd.param1, guardErr)) {
+                    asyncResult.success = false;
+                    asyncResult.message = "[Guard] " + guardErr;
+                } else {
+                    asyncResult.success = IMPORT_API->ImportPose(
+                        cmd.param1, cmd.boolParam1, cmd.boolParam2);
+                    asyncResult.message = asyncResult.success
+                        ? "Pose applied: " + cmd.param1
+                        : "Failed to apply pose: " + cmd.param1;
+                }
+                TraceLog("END   import-pose success=" + std::string(asyncResult.success ? "true" : "false"));
             }
             // ── Create seam ───────────────────────────────────────────────
             else if (cmd.type == "create-seam") {
