@@ -36,9 +36,9 @@ export default function MarketingLayout() {
           <motion.div
             className="site-route"
             key={pathname}
-            initial={{ opacity: 0.72, y: 8, filter: "blur(4px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0.82, y: -4, filter: "blur(3px)" }}
+            initial={{ opacity: 0.72, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0.82, y: -4 }}
             transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
           >
             <Outlet />

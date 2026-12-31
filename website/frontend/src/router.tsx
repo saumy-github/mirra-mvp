@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 import { PageFallback } from "@/components/layout/PageFallback";
+import { LOGIN_OPEN } from "@/config/login-open";
 
 // Marketing — the standalone landing overhaul, which is the source of truth
 // for this surface. The previous landing site was phased out wholesale.
@@ -9,6 +10,7 @@ const Home = lazy(() => import("@/pages/Home"));
 const Pricing = lazy(() => import("@/pages/Pricing"));
 const FAQ = lazy(() => import("@/pages/FAQ"));
 const Join = lazy(() => import("@/pages/Join"));
+const LoginClosed = lazy(() => import("@/pages/LoginClosed"));
 const PublicInfo = lazy(() => import("@/pages/PublicInfo"));
 
 // Shopper auth — Google only for the pilot (doc 06). Reached from the "Log in"
@@ -68,16 +70,26 @@ export function AppRoutes() {
           <Route path="/security" element={<PublicInfo />} />
         </Route>
 
-        <Route path="/auth/sign-up" element={<SignUp />} />
-        <Route path="/auth/login" element={<Login />} />
-        <Route path="/auth/verify-email" element={<VerifyEmail />} />
-        <Route path="/auth/forgot-password" element={<ForgotPassword />} />
-        <Route path="/auth/callback" element={<AuthCallback />} />
+        {/* TEMPORARY: login is closed until Mirra goes live. See config/login-open.ts. */}
+        {LOGIN_OPEN ? (
+          <>
+            <Route path="/auth/sign-up" element={<SignUp />} />
+            <Route path="/auth/login" element={<Login />} />
+            <Route path="/auth/verify-email" element={<VerifyEmail />} />
+            <Route path="/auth/forgot-password" element={<ForgotPassword />} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
 
-        <Route path="/business/sign-up" element={<BusinessSignUp />} />
-        <Route path="/business/login" element={<BusinessLogin />} />
-        <Route path="/business/verify-email" element={<BusinessVerifyEmail />} />
-        <Route path="/business/forgot-password" element={<BusinessForgotPassword />} />
+            <Route path="/business/sign-up" element={<BusinessSignUp />} />
+            <Route path="/business/login" element={<BusinessLogin />} />
+            <Route path="/business/verify-email" element={<BusinessVerifyEmail />} />
+            <Route path="/business/forgot-password" element={<BusinessForgotPassword />} />
+          </>
+        ) : (
+          <Route element={<MarketingLayout />}>
+            <Route path="/auth/*" element={<LoginClosed />} />
+            <Route path="/business/*" element={<LoginClosed />} />
+          </Route>
+        )}
 
         <Route path="/onboarding/qr" element={<QrPairing />} />
 

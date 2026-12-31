@@ -68,6 +68,7 @@ export function ProductPanel({
   onUnlockLayer,
   addToCartBusy,
   cartNotice,
+  titleAs: Title = "h1",
 }: {
   product: PublicProduct;
   activeColor: string | null;
@@ -80,6 +81,8 @@ export function ProductPanel({
   onUnlockLayer: (category: OutfitLayer["category"]) => void;
   addToCartBusy: boolean;
   cartNotice: string | null;
+  /** Heading level, for when the panel is embedded in a page that has its own h1. */
+  titleAs?: "h1" | "h3";
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
@@ -117,9 +120,9 @@ export function ProductPanel({
           transition={reduceMotion ? { duration: 0.01 } : PANEL_SPRING}
         >
           <p className="text-xs font-semibold tracking-[0.01em] text-muted">Selected piece</p>
-          <h1 className="mt-2 text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.06] font-semibold tracking-[-0.035em] text-ink">
+          <Title className="mt-2 text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.06] font-semibold tracking-[-0.035em] text-ink">
             {product.name}
-          </h1>
+          </Title>
           {product.subtitle && (
             <p className="mt-1.5 text-sm leading-relaxed text-muted">{product.subtitle}</p>
           )}

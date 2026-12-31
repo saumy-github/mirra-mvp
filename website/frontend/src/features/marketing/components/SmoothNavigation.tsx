@@ -100,7 +100,7 @@ export function SmoothNavigation() {
                   if (Math.abs(alignmentError) > 4) {
                     scrollToTarget(settledTarget, false);
                   }
-                }, 1200);
+                }, 1900);
               }
             });
           });
@@ -184,7 +184,9 @@ export function SmoothNavigation() {
 
       const currentPath = normalizedPath(window.location.pathname);
       const targetPath = normalizedPath(url.pathname);
-      const sameDocument = currentPath === targetPath && url.search === window.location.search;
+      // Links on the page leave out the query, such as campaign tags. Keep the one we have.
+      const search = url.search || window.location.search;
+      const sameDocument = currentPath === targetPath && search === window.location.search;
 
       if (sameDocument) {
         const target = targetFromHash(url.hash);
@@ -193,7 +195,7 @@ export function SmoothNavigation() {
         event.stopPropagation();
         scrollRequestRef.current += 1;
         window.dispatchEvent(new Event("mirra:navigation-start"));
-        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        const nextUrl = `${url.pathname}${search}${url.hash}`;
         window.history.pushState(null, "", nextUrl);
         window.requestAnimationFrame(() => {
           lenisRef.current?.start();

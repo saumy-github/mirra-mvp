@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { AvatarProfile, TryOnState } from "@/integrations/mirra-api/types";
 import { Spinner } from "@/components/ui/misc";
@@ -29,6 +29,7 @@ export function AvatarStage({
   canMakeLook,
   tryOnSessionId,
   renderId,
+  figure,
 }: {
   avatar: AvatarProfile;
   layers: Partial<Record<string, OutfitLayer>>;
@@ -39,6 +40,8 @@ export function AvatarStage({
   canMakeLook: boolean;
   tryOnSessionId: string | null;
   renderId: string | null;
+  /** Shown in place of the 3D model where no signed-in shopper exists, such as the homepage. */
+  figure?: ReactNode;
 }) {
   const [zoom, setZoom] = useState(1);
   const reduceMotion = useReducedMotion();
@@ -60,7 +63,7 @@ export function AvatarStage({
     tryOnState === "requesting" || tryOnState === "processing" || tryOnState === "restoring";
 
   return (
-    <div className="relative isolate flex h-full min-h-107.5 flex-1 flex-col items-center overflow-hidden rounded-3xl border border-white/80 bg-[radial-gradient(circle_at_50%_44%,rgba(255,255,255,0.94)_0%,rgba(251,250,247,0.84)_42%,rgba(237,234,227,0.62)_100%)] shadow-[0_1px_1px_rgba(33,31,28,0.03),0_24px_65px_-48px_rgba(33,31,28,0.52)] sm:min-h-125 lg:min-h-0">
+    <div className="relative isolate flex h-full min-h-107.5 flex-1 flex-col items-center overflow-hidden rounded-3xl border border-white/80 bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#f3f6fb_46%,#dfe6f1_100%)] shadow-[0_1px_1px_rgba(33,31,28,0.03),0_24px_65px_-48px_rgba(33,31,28,0.52)] sm:min-h-125 lg:min-h-0">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-[14%] bottom-[11%] h-[8%] rounded-[50%] bg-ink/6 blur-2xl"
@@ -103,7 +106,7 @@ export function AvatarStage({
           transition={reduceMotion ? { duration: 0.01 } : STAGE_SPRING}
         >
           <span className="sr-only">{stageLabel}</span>
-          {showRender ? (
+          {figure ?? (showRender ? (
             <GlbViewer
               key={renderId}
               queryKey={["tryon-render-glb", renderId]}
@@ -118,7 +121,7 @@ export function AvatarStage({
               className="h-full max-h-[min(58vh,680px)] min-h-70 w-full sm:min-h-85"
               emptyMessage="Your avatar model isn't available."
             />
-          )}
+          ))}
         </motion.div>
 
         {/* Engine states */}

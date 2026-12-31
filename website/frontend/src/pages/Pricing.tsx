@@ -1,25 +1,25 @@
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import NumberFlow from "@number-flow/react";
+import { motion } from "motion/react";
 import { useState } from "react";
-import { LiquidCTA } from "@/features/marketing/components/LiquidCTA";
+import { Link } from "react-router-dom";
 import styles from "./pricing.module.css";
 
 type BillingCycle = "monthly" | "annually";
 
 type PricingTier = {
   name: string;
-  monthlyPrice: string;
-  annualPrice: string;
+  monthlyPrice: number | null;
+  annualPrice: number | null;
   idealFor: string;
   features: readonly string[];
   cta: string;
-  featured?: boolean;
 };
 
 const PRICING_TIERS: readonly PricingTier[] = [
   {
     name: "Startup",
-    monthlyPrice: "$80",
-    annualPrice: "$72",
+    monthlyPrice: 80,
+    annualPrice: 72,
     idealFor: "Early-stage brands & startups.",
     features: [
       "Up to 50 Products",
@@ -30,24 +30,9 @@ const PRICING_TIERS: readonly PricingTier[] = [
     cta: "Join",
   },
   {
-    name: "Custom",
-    monthlyPrice: "Custom",
-    annualPrice: "Custom",
-    idealFor: "Enterprise retailers & global fashion brands.",
-    features: [
-      "Custom Product Catalog",
-      "White-glove onboarding",
-      "Custom analytics API",
-      "Custom SLA & 24/7 support",
-      "Dedicated Account Manager",
-    ],
-    cta: "Join",
-    featured: true,
-  },
-  {
     name: "Business",
-    monthlyPrice: "$160",
-    annualPrice: "$144",
+    monthlyPrice: 160,
+    annualPrice: 144,
     idealFor: "Growing D2C & e-commerce brands.",
     features: [
       "Up to 240 Products",
@@ -58,134 +43,116 @@ const PRICING_TIERS: readonly PricingTier[] = [
     ],
     cta: "Join",
   },
+  {
+    name: "Custom",
+    monthlyPrice: null,
+    annualPrice: null,
+    idealFor: "Enterprise retailers & global fashion brands.",
+    features: [
+      "Custom Product Catalog",
+      "White-glove onboarding",
+      "Custom analytics API",
+      "Custom SLA & 24/7 support",
+      "Dedicated Account Manager",
+    ],
+    cta: "Join",
+  },
 ] as const;
 
-function LiquidLink({
-  children,
-  href,
-  compact = false,
-  onClick,
-}: {
-  children: string;
-  href: string;
-  compact?: boolean;
-  onClick?: () => void;
-}) {
-  return (
-    <LiquidCTA
-      className={`${styles.liquidButton}${compact ? ` ${styles.compactButton}` : ""}`}
-      compact={compact}
-      href={href}
-      onClick={onClick}
-    >
-      {children}
-    </LiquidCTA>
-  );
-}
-export default function PricingClient() {
+const CYCLES: readonly { id: BillingCycle; label: string }[] = [
+  { id: "monthly", label: "Monthly" },
+  { id: "annually", label: "Annually" },
+];
+
+export default function Pricing() {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("annually");
   const annual = billingCycle === "annually";
 
   return (
-    <MotionConfig reducedMotion="user">
-    <div className="site">
-      <main className={styles.page}>
-        <section className={styles.pricingSection} id="top" aria-labelledby="pricing-title">
-          <div className={styles.intro}>
-            <p className={styles.eyebrow}>Pricing</p>
-            <h1 id="pricing-title">
-              <span className={styles.srOnly}>Simple, transparent pricing.</span>
-              <span className={styles.visualLine} aria-hidden="true">Simple, transparent</span>
-              <span className={styles.visualLine} aria-hidden="true">pricing.</span>
-            </h1>
-            <p className={styles.subheading}>Choose the rollout path that fits your store.</p>
-            <p className={styles.note}>Final pricing is being locked in with our early access partners.</p>
-
-            <div className={styles.billingToggle} role="group" aria-label="Billing cycle">
+    <main className={styles.page} id="top">
+      <header className={styles.intro}>
+        <h1>Simple, transparent pricing.</h1>
+        <div>
+          <p className="lead">
+            Choose the rollout path that fits your store. Final pricing is being locked in with our
+            early access partners.
+          </p>
+          <div className={styles.toggle} role="group" aria-label="Billing cycle">
+            {CYCLES.map((cycle) => (
               <button
+                key={cycle.id}
                 type="button"
-                className={!annual ? styles.activeToggle : ""}
-                onClick={() => setBillingCycle("monthly")}
-                aria-pressed={!annual}
+                aria-pressed={cycle.id === billingCycle}
+                onClick={() => setBillingCycle(cycle.id)}
               >
-                Monthly
+                {cycle.id === billingCycle && (
+                  <motion.i
+                    layoutId="billing-cycle"
+                    aria-hidden="true"
+                    transition={{ type: "spring", stiffness: 480, damping: 38 }}
+                  />
+                )}
+                <span>{cycle.label}</span>
               </button>
-              <button
-                type="button"
-                className={styles.cycleSwitch}
-                onClick={() => setBillingCycle((current) => current === "monthly" ? "annually" : "monthly")}
-                aria-label={annual ? "Switch to monthly billing" : "Switch to annual billing"}
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <div className={styles.plans}>
+        {PRICING_TIERS.map((tier) => {
+          const price = annual ? tier.annualPrice : tier.monthlyPrice;
+
+          return (
+            <article className={styles.plan} key={tier.name}>
+              <h2>{tier.name}</h2>
+              <p className={styles.idealFor}>{tier.idealFor}</p>
+              <p className={styles.price}>
+                {price === null ? (
+                  <strong>Custom</strong>
+                ) : (
+                  <>
+                    <strong>
+                      <NumberFlow
+                        value={price}
+                        locales="en-US"
+                        format={{ style: "currency", currency: "USD", maximumFractionDigits: 0 }}
+                      />
+                    </strong>
+                    <span>/mo</span>
+                  </>
+                )}
+              </p>
+              <p className={styles.billing}>
+                {price === null
+                  ? "Built around your rollout."
+                  : annual
+                    ? "Billed annually."
+                    : "Billed monthly."}
+              </p>
+              <ul>
+                {tier.features.map((feature) => (
+                  <li key={feature}>{feature}</li>
+                ))}
+              </ul>
+              <Link
+                className={`button ${tier.name === "Business" ? "button--accent" : ""}`}
+                to="/join"
+                aria-label={`${tier.cta} on the ${tier.name} plan`}
               >
-                <motion.span
-                  animate={{ x: annual ? 18 : 0 }}
-                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  aria-hidden="true"
-                />
-              </button>
-              <button
-                type="button"
-                className={annual ? styles.activeToggle : ""}
-                onClick={() => setBillingCycle("annually")}
-                aria-pressed={annual}
-              >
-                Annually
-              </button>
-            </div>
-          </div>
+                {tier.cta}
+              </Link>
+            </article>
+          );
+        })}
+      </div>
 
-          <div className={styles.tierGrid}>
-            {PRICING_TIERS.map((tier, index) => {
-              const price = annual ? tier.annualPrice : tier.monthlyPrice;
-              const custom = price === "Custom";
-
-              return (
-                <article
-                  className={`${styles.tierCard}${tier.featured ? ` ${styles.featuredCard}` : ""}`}
-                  key={tier.name}
-                >
-                  <div className={styles.cardTopline}>
-                    <span>{String(index + 1).padStart(2, "0")}</span>
-                    {tier.featured && <span className={styles.partnerBadge}>For larger teams</span>}
-                  </div>
-                  <h2>{tier.name}</h2>
-                  <div className={`${styles.price}${custom ? ` ${styles.customPrice}` : ""}`} aria-live="polite">
-                    <AnimatePresence mode="wait" initial={false}>
-                      <motion.div
-                        key={`${tier.name}-${billingCycle}`}
-                        initial={{ opacity: 0, y: 12, filter: "blur(5px)" }}
-                        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                        exit={{ opacity: 0, y: -12, filter: "blur(5px)" }}
-                        transition={{ duration: 0.24 }}
-                      >
-                        <strong>{price}</strong>
-                        {!custom && <span>/mo</span>}
-                      </motion.div>
-                    </AnimatePresence>
-                  </div>
-                  <p className={styles.billingDetail}>
-                    {custom ? "Built around your rollout." : annual ? "Billed annually." : "Billed monthly."}
-                  </p>
-                  <p className={styles.idealFor}><span>Ideal For:</span> {tier.idealFor}</p>
-                  <ul className={styles.featureList}>
-                    {tier.features.map((feature) => (
-                      <li key={feature}><span aria-hidden="true">✓</span>{feature}</li>
-                    ))}
-                  </ul>
-                  <LiquidLink href="/join">{tier.cta}</LiquidLink>
-                </article>
-              );
-            })}
-          </div>
-
-          <div className={styles.faqPrompt}>
-            <p>You may have some questions.</p>
-            <LiquidCTA className={styles.faqButton} href="/faq" tone="white" compact>
-              Read our FAQ
-            </LiquidCTA>
-          </div>
-        </section>
-      </main>
-    </div>
-    </MotionConfig>
+      <p className={styles.faq}>
+        You may have some questions.{" "}
+        <Link className="textlink" to="/faq">
+          Read our FAQ
+        </Link>
+      </p>
+    </main>
   );
 }

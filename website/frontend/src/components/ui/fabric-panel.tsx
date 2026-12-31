@@ -135,7 +135,7 @@ export function FabricBrandBadge() {
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: "spring", stiffness: 220, damping: 25, mass: 0.95 }}
       >
-        <MirraLogo variant="light" height={74} className="drop-shadow-sm" />
+        <MirraLogo height={74} />
       </motion.div>
       <p className="mt-8 text-sm font-medium text-[#8a8275]">A fitting room made for you</p>
       <div className="glass mt-6 flex items-center gap-2 rounded-full px-3.5 py-2 text-[11px] font-medium text-[#70695f]">

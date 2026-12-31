@@ -1,15 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { LOGIN_OPEN } from "@/config/login-open";
 import { useAccount, useAuthMutations } from "@/hooks/use-shopper";
 import { MIRRA_HEADER, MIRRA_NAVIGATION } from "../content";
 import { MirraBrand } from "./MirraBrand";
-
-const SITE_NAVIGATION = [
-  MIRRA_NAVIGATION[0],
-  { label: "Why Mirra", href: "/#why-mirra" },
-  ...MIRRA_NAVIGATION.slice(1),
-] as const;
 
 type MirraViewer = {
   displayName: string;
@@ -32,7 +27,6 @@ function viewerInitials(viewer: MirraViewer) {
 }
 
 function isCurrentDestination(pathname: string, href: string) {
-  if (href === "/") return pathname === "/";
   if (href.startsWith("/#")) return false;
   return pathname === href;
 }
@@ -42,8 +36,9 @@ export function SiteNavbar() {
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
-  const scrollState = useRef({ direction: 0 as -1 | 0 | 1, directionStart: 0, lastY: 0 });
+  const [scrolled, setScrolled] = useState(false);
+  const [onBlue, setOnBlue] = useState(pathname === "/");
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   const { continueAsGuest } = useAuthMutations();
   const { data: account } = useAccount();
@@ -66,21 +61,13 @@ export function SiteNavbar() {
   };
 
   useEffect(() => {
-    const raf = window.requestAnimationFrame(() => {
-      const y = Math.max(0, window.scrollY);
-      setMenuOpen(false);
-      setCollapsed(false);
-      scrollState.current = { direction: 0, directionStart: y, lastY: y };
-    });
+    const raf = window.requestAnimationFrame(() => setMenuOpen(false));
 
     return () => window.cancelAnimationFrame(raf);
   }, [pathname]);
 
   useEffect(() => {
-    const closeForNavigation = () => {
-      setMenuOpen(false);
-      setCollapsed(false);
-    };
+    const closeForNavigation = () => setMenuOpen(false);
 
     window.addEventListener("mirra:navigation-start", closeForNavigation);
     return () => window.removeEventListener("mirra:navigation-start", closeForNavigation);
@@ -89,7 +76,9 @@ export function SiteNavbar() {
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key !== "Escape" || !menuOpen) return;
+      setMenuOpen(false);
+      toggleRef.current?.focus();
     };
 
     document.body.classList.toggle("menu-open", menuOpen);
@@ -107,222 +96,131 @@ export function SiteNavbar() {
     };
   }, [menuOpen]);
 
+  // The bar takes the colour of the section behind it.
   useEffect(() => {
-    let raf = 0;
-
     const update = () => {
-      raf = 0;
-      const y = Math.max(0, window.scrollY);
-      const state = scrollState.current;
-      const delta = y - state.lastY;
-
-      if (menuOpen || y < 90) {
-        setCollapsed(false);
-        state.direction = 0;
-        state.directionStart = y;
-        state.lastY = y;
-        return;
-      }
-
-      if (Math.abs(delta) < 1) return;
-      const direction: -1 | 1 = delta > 0 ? 1 : -1;
-      if (direction !== state.direction) {
-        state.direction = direction;
-        state.directionStart = state.lastY;
-      }
-
-      const intentDistance = Math.abs(y - state.directionStart);
-      if (direction === 1 && intentDistance >= 18) setCollapsed(true);
-      if (direction === -1 && intentDistance >= 8) setCollapsed(false);
-      state.lastY = y;
+      setScrolled(window.scrollY > 24);
+      const middle = 32;
+      setOnBlue(
+        Array.from(document.querySelectorAll('[data-ground="blue"]')).some((section) => {
+          const box = section.getBoundingClientRect();
+          return box.top <= middle && box.bottom > middle;
+        }),
+      );
     };
-
-    const requestUpdate = () => {
-      if (!raf) raf = window.requestAnimationFrame(update);
-    };
-
-    window.addEventListener("scroll", requestUpdate, { passive: true });
-    window.addEventListener("resize", requestUpdate, { passive: true });
     update();
-
+    // The old page is still there for a moment after a link is followed.
+    const settled = window.setTimeout(update, 450);
+    window.addEventListener("scroll", update, { passive: true });
     return () => {
-      if (raf) window.cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", requestUpdate);
-      window.removeEventListener("resize", requestUpdate);
+      window.clearTimeout(settled);
+      window.removeEventListener("scroll", update);
     };
-  }, [menuOpen]);
+  }, [pathname]);
 
   return (
-    <>
-      <motion.header
-        className={[
-          "site-header home-header coast-header",
-          pathname === "/join" && "is-join-surface",
-          collapsed && "is-collapsed",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        initial={false}
-        animate={{ y: collapsed ? -72 : 0 }}
-        transition={
-          reducedMotion
-            ? { duration: 0 }
-            : { type: "spring", stiffness: 390, damping: 42, mass: 0.82 }
-        }
-        onFocusCapture={() => setCollapsed(false)}
-      >
-        <div className="coast-nav-bar">
-          <Link
-            className="coast-nav-brand"
-            to="/"
-            aria-label={MIRRA_HEADER.homeLabel}
-            onClick={() => setMenuOpen(false)}
-          >
-            <MirraBrand />
-          </Link>
+    <header
+      className="nav"
+      data-on={onBlue && !menuOpen ? "blue" : "page"}
+      data-open={menuOpen}
+      data-scrolled={scrolled}
+    >
+      <div className="nav__bar">
+        <Link
+          className="nav__brand"
+          to="/"
+          aria-label={MIRRA_HEADER.homeLabel}
+          onClick={() => setMenuOpen(false)}
+        >
+          <MirraBrand />
+        </Link>
 
-          <nav className="coast-desktop-nav" aria-label="Main navigation">
-            {SITE_NAVIGATION.map((item) => (
-              <Link
-                to={item.href}
-                key={item.label}
-                aria-current={isCurrentDestination(pathname, item.href) ? "page" : undefined}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-
-          <div className="coast-desktop-actions">
+        <nav className="nav__links" aria-label="Main navigation">
+          {MIRRA_NAVIGATION.map((item) => (
             <Link
-              className={viewer ? "coast-account-link is-viewer" : "coast-account-link"}
-              to={accountHref}
-              aria-label={accountLabel}
+              to={item.href}
+              key={item.label}
+              aria-current={isCurrentDestination(pathname, item.href) ? "page" : undefined}
             >
-              {viewer && (
-                <span
-                  className="nav-avatar"
-                  role="img"
-                  aria-label={`${viewer.displayName} profile`}
-                >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="nav__actions">
+          <Link className="nav__account" to={accountHref} aria-label={accountLabel}>
+            {viewer ? (
+              <>
+                <span className="nav__avatar" aria-hidden="true">
                   {viewerInitials(viewer)}
                 </span>
-              )}
-              <span>{viewer ? "Profile" : MIRRA_HEADER.login.label}</span>
-            </Link>
-            <Link className="coast-join-cta" to={MIRRA_HEADER.demo.href}>
-              {MIRRA_HEADER.demo.label}
-            </Link>
-          </div>
-
+                Profile
+              </>
+            ) : (
+              MIRRA_HEADER.login.label
+            )}
+          </Link>
+          <Link className="button button--small" to={MIRRA_HEADER.demo.href}>
+            {MIRRA_HEADER.demo.label}
+          </Link>
           <button
-            className={["coast-nav-toggle", menuOpen && "is-open"].filter(Boolean).join(" ")}
+            ref={toggleRef}
+            className="nav__toggle"
             type="button"
-            onClick={() => {
-              setCollapsed(false);
-              setMenuOpen((open) => !open);
-            }}
-            aria-controls="coast-mobile-navigation"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-controls="mobile-navigation"
             aria-expanded={menuOpen}
             aria-label={menuOpen ? "Close navigation" : "Open navigation"}
           >
             <span aria-hidden="true" />
             <span aria-hidden="true" />
-            <span aria-hidden="true" />
           </button>
         </div>
+      </div>
 
-        <AnimatePresence initial={false}>
-          {menuOpen && (
-            <motion.div
-              id="coast-mobile-navigation"
-              className="coast-mobile-panel"
-              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
-              transition={
-                reducedMotion
-                  ? { duration: 0 }
-                  : { type: "spring", stiffness: 420, damping: 42, mass: 0.82 }
-              }
-            >
-              <nav className="coast-mobile-nav" aria-label="Mobile navigation">
-                {SITE_NAVIGATION.map((item) => (
-                  <Link
-                    to={item.href}
-                    key={item.label}
-                    aria-current={isCurrentDestination(pathname, item.href) ? "page" : undefined}
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </nav>
-
-              {viewer ? (
+      <AnimatePresence initial={false}>
+        {menuOpen && (
+          <motion.div
+            id="mobile-navigation"
+            className="nav__sheet"
+            initial={reducedMotion ? { opacity: 0 } : { clipPath: "inset(0 0 100% 0)" }}
+            animate={reducedMotion ? { opacity: 1 } : { clipPath: "inset(0 0 0% 0)" }}
+            exit={reducedMotion ? { opacity: 0 } : { clipPath: "inset(0 0 100% 0)" }}
+            transition={{ duration: reducedMotion ? 0.15 : 0.5, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <nav aria-label="Mobile navigation">
+              {MIRRA_NAVIGATION.map((item) => (
                 <Link
-                  className="coast-mobile-account"
-                  to={accountHref}
-                  aria-label={accountLabel}
+                  to={item.href}
+                  key={item.label}
+                  aria-current={isCurrentDestination(pathname, item.href) ? "page" : undefined}
                   onClick={() => setMenuOpen(false)}
                 >
-                  <span
-                    className="nav-avatar"
-                    role="img"
-                    aria-label={`${viewer.displayName} profile`}
-                  >
-                    {viewerInitials(viewer)}
-                  </span>
-                  <span>
-                    <small>Signed in</small>
-                    <strong>{viewer.displayName}</strong>
-                  </span>
+                  {item.label}
                 </Link>
-              ) : (
-                <div className="coast-mobile-guest-actions">
-                  <button
-                    type="button"
-                    onClick={handleQuickAccess}
-                    disabled={continueAsGuest.isPending}
-                  >
-                    {continueAsGuest.isPending ? "Opening…" : "Quick access"}
-                  </button>
-                  <Link
-                    to={accountHref}
-                    aria-label={accountLabel}
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    {MIRRA_HEADER.login.label}
-                  </Link>
-                </div>
-              )}
-
-              <Link
-                className="coast-mobile-join"
-                to={MIRRA_HEADER.demo.href}
-                onClick={() => setMenuOpen(false)}
-              >
+              ))}
+              <Link to={MIRRA_HEADER.demo.href} onClick={() => setMenuOpen(false)}>
                 {MIRRA_HEADER.demo.label}
               </Link>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.header>
-
-      <AnimatePresence>
-        {menuOpen && (
-          <motion.button
-            type="button"
-            className="coast-nav-veil"
-            aria-label="Close navigation"
-            onClick={() => setMenuOpen(false)}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={reducedMotion ? { duration: 0 } : { duration: 0.2 }}
-          />
+            </nav>
+            <div className="nav__sheet-actions">
+              <Link to={accountHref} aria-label={accountLabel} onClick={() => setMenuOpen(false)}>
+                {viewer ? viewer.displayName : MIRRA_HEADER.login.label}
+              </Link>
+              {/* TEMPORARY: no guest access while login is closed. See config/login-open.ts. */}
+              {LOGIN_OPEN && !viewer && (
+                <button
+                  type="button"
+                  onClick={handleQuickAccess}
+                  disabled={continueAsGuest.isPending}
+                >
+                  {continueAsGuest.isPending ? "Opening…" : "Try the studio as a guest"}
+                </button>
+              )}
+            </div>
+          </motion.div>
         )}
       </AnimatePresence>
-    </>
+    </header>
   );
 }

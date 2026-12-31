@@ -1,8 +1,10 @@
 import { Link, useLocation } from "react-router-dom";
+import { MIRRA_FOOTER_LEGAL } from "@/features/marketing/content";
 import styles from "./public-info.module.css";
 
+const LEGAL_LINKS = MIRRA_FOOTER_LEGAL.links;
+
 type InfoPage = {
-  eyebrow: string;
   title: string;
   introduction: string;
   sections: ReadonlyArray<{
@@ -13,7 +15,6 @@ type InfoPage = {
 
 const PAGES: Record<string, InfoPage> = {
   "/terms": {
-    eyebrow: "Pilot information",
     title: "Terms, before the test begins.",
     introduction:
       "Joining Mirra is an expression of interest, not a commitment or a guarantee of pilot access.",
@@ -33,7 +34,6 @@ const PAGES: Record<string, InfoPage> = {
     ],
   },
   "/privacy": {
-    eyebrow: "Privacy overview",
     title: "Clear about what the Join form collects.",
     introduction:
       "The early-access form asks only for the information the team needs to understand your store and reply to you.",
@@ -53,7 +53,6 @@ const PAGES: Record<string, InfoPage> = {
     ],
   },
   "/security": {
-    eyebrow: "Security overview",
     title: "A narrow handoff, with no hidden detour.",
     introduction:
       "Mirra keeps the public application flow separate from shopper accounts, measurements, and the virtual try-on studio.",
@@ -75,48 +74,41 @@ const PAGES: Record<string, InfoPage> = {
 };
 
 export default function PublicInfo() {
-  const page = PAGES[useLocation().pathname] ?? PAGES["/privacy"];
+  const { pathname } = useLocation();
+  const page = PAGES[pathname] ?? PAGES["/privacy"];
 
   return (
     <main className={styles.page} id="top">
-      <article className={styles.article}>
-        <Link className={styles.back} to="/">
-          <span aria-hidden="true">←</span>
-          Back to Mirra
-        </Link>
-        <header>
-          <p>{page.eyebrow}</p>
-          <h1>{page.title}</h1>
-          <div className={styles.meta}>
-            <span>Public pilot note</span>
-            <span>Updated 25 August 2026</span>
-          </div>
-          <p className={styles.introduction}>{page.introduction}</p>
-        </header>
+      <header>
+        <h1>{page.title}</h1>
+        <p className={styles.introduction}>{page.introduction}</p>
+      </header>
 
-        <div className={styles.sections}>
-          {page.sections.map((section, index) => (
+      <div className={styles.body}>
+        <aside>
+          <nav aria-label="Legal pages">
+            {LEGAL_LINKS.map((link) => (
+              <Link
+                to={link.href}
+                key={link.href}
+                aria-current={link.href === pathname ? "page" : undefined}
+              >
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+          <p>Updated 25 August 2026</p>
+        </aside>
+
+        <div>
+          {page.sections.map((section) => (
             <section key={section.title}>
-              <span>{String(index + 1).padStart(2, "0")}</span>
-              <div>
-                <h2>{section.title}</h2>
-                <p>{section.body}</p>
-              </div>
+              <h2>{section.title}</h2>
+              <p>{section.body}</p>
             </section>
           ))}
         </div>
-
-        <aside className={styles.cta}>
-          <div>
-            <p>Interested in testing Mirra?</p>
-            <h2>Tell us about your store.</h2>
-          </div>
-          <Link to="/join">
-            Join
-            <span aria-hidden="true">↗</span>
-          </Link>
-        </aside>
-      </article>
+      </div>
     </main>
   );
 }

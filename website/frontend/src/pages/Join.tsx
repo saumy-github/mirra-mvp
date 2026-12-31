@@ -1,11 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Clock3,
-  Mail,
-} from "lucide-react";
+import { ArrowRight, Check, Clock3, Mail } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -16,6 +10,7 @@ import {
   type InputHTMLAttributes,
 } from "react";
 import { Link } from "react-router-dom";
+import { LOGIN_OPEN } from "@/config/login-open";
 import { MirraApiError, userMessage } from "@/integrations/mirra-api/errors";
 import {
   submitJoinApplication,
@@ -23,6 +18,7 @@ import {
   type JoinRole,
   type MonthlyOrders,
 } from "@/features/join/join-api";
+import { GarmentStage } from "@/features/marketing/field/GarmentStage";
 import styles from "./join.module.css";
 
 type JoinForm = {
@@ -232,18 +228,26 @@ function SuccessPanel({ email, response }: { email: string; response: JoinApplic
       </div>
 
       <div className={styles.successActions}>
-        {/* Business accounts keep the email/password flow; the shopper side at
+        {/* TEMPORARY: hidden while login is closed. See config/login-open.ts. */}
+        {LOGIN_OPEN && (
+          <>
+            {" "}
+            {/* Business accounts keep the email/password flow; the shopper side at
             /auth/login is Google-only. See router.tsx. */}
-        <Link to="/business/sign-up" className={styles.primaryLink}>
-          Set up your workspace
-          <ArrowRight size={17} strokeWidth={1.7} />
-        </Link>
+            <Link to="/business/sign-up" className={styles.primaryLink}>
+              Set up your workspace
+              <ArrowRight size={17} strokeWidth={1.7} />
+            </Link>
+          </>
+        )}
         <span>Reference {response.applicationId}</span>
       </div>
 
-      <p className={styles.deliveryNote}>
-        Already have a Mirra workspace? <Link to="/business/login">Log in</Link>
-      </p>
+      {LOGIN_OPEN && (
+        <p className={styles.deliveryNote}>
+          Already have a Mirra workspace? <Link to="/business/login">Log in</Link>
+        </p>
+      )}
     </motion.section>
   );
 }
@@ -350,8 +354,7 @@ export default function Join() {
   };
 
   return (
-    <main className={styles.page} id="top" data-header="light" data-nav-label="JOIN MIRRA">
-      <div className={styles.grid} aria-hidden="true" />
+    <main className={styles.page} id="top">
       <div className={styles.hero}>
         <motion.div
           className={styles.container}
@@ -363,23 +366,12 @@ export default function Join() {
                 transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] },
               })}
         >
-          <div className={styles.topline}>
-            <Link to="/" className={styles.backLink}>
-              <ArrowLeft size={15} strokeWidth={1.7} />
-              Back to Mirra
-            </Link>
-            <p className={styles.eyebrow}>
-              <span aria-hidden="true" />
-              Early access
-            </p>
-          </div>
-
           {result ? (
             <SuccessPanel email={successEmail.current} response={result} />
           ) : (
             <form className={styles.form} onSubmit={onSubmit} aria-busy={submitting} noValidate>
               <div className={styles.formHeading}>
-                <h1 id="join-title">Apply to test the fit experience.</h1>
+                <h1 id="join-title">Bring Mirra to your Shopify store.</h1>
                 <div className={styles.formMeta}>
                   <span className={styles.formTime}>
                     <Clock3 size={15} strokeWidth={1.7} aria-hidden="true" />
@@ -601,6 +593,9 @@ export default function Join() {
             </form>
           )}
         </motion.div>
+      </div>
+      <div className={styles.stage}>
+        <GarmentStage start={1} />
       </div>
     </main>
   );
